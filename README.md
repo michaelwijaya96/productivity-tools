@@ -1,2 +1,96 @@
 # productivity-tools
-Tools to boast productivity, recorded your work with time.
+
+**Work Log**: record your work with time. Type a one-line prompt and see everything you've done on a calendar.
+
+```
+30 Nov 2026 - 10:00 to 11:30 - Confirming Vini Raphael Question (credits source become null) - CRD-123
+└── date ──┘ └── time ──────┘ └── title ─────────────────────┘ └── details ────────────────┘ └ ticket ┘
+```
+
+That's the tidy form, but you don't have to be tidy. These all work:
+
+```
+30 nov 2026 10:00 ot 11;30 Confirming Vini question CRD-12     typos, no separators
+30 Novmber 2026 - 1000 to 1130 - Confirming question           misspelled month, 24h digits
+yday from half 2 till 4pm pairing w/ Ana on export bug         "yday", "half 2" = 14:30
+fixed the credits null bug 1-2:30pm today (Vini's report) CRD-77
+10:00 for 90 minutes - 30 Nov 2026 - Planning                  duration, any order
+last friday 9am for 45 mins standup and sprint planning        → local AI
+this morning 9 to 10.30 reviewd PR for payment retries #431    → local AI
+```
+
+- **Date**: `30 Nov 2026`, `30th of November`, `Nov 30`, `2026-11-30`, `30/11/2026`, `today`/`yday`/`tmr`. Typos in month names are fixed. If you leave the date out, it defaults to today.
+- **Time**: `10:00 to 11:30`, `10-11:30`, `2pm-3:15pm`, `1000 to 1130`, `10:00 11:30`, `half 2 till 4`, `quarter to 10`, `10:00 for 90 minutes`. A bare `3 to 5` is read as the afternoon, with a note saying so.
+- **Details** (optional): text in `( … )`
+- **Ticket** (optional): the last ` - ` segment, or a trailing `ABC-123`, `#42` or URL
+
+### How messy prompts are understood
+
+1. **Rules (instant, in the browser).** They handle everything above except the "→ local AI" lines. Any guess is shown as a note under the preview, for example *Read “Novmber” as November*.
+2. **Local AI (about 2 s).** If the rules fail, or leftover words like "this morning" or "last friday" suggest they misread something, the prompt goes to **qwen2.5:3b**. The model runs in Docker through Ollama, so nothing leaves your machine. It only decides the date and times and quotes the words it read them from. The title, details and ticket are then cut from *your own text*, so no word you typed is dropped or reworded. Anything the rules were sure about overrides the model.
+3. **You confirm.** AI results get a **✨ AI** badge, and what you save is exactly what the preview showed. Real mistakes, such as an end time before the start, are reported instead of being guessed away.
+
+The header shows the AI status (ready, offline, or model not downloaded). Without the AI, the app still works with rules only.
+
+### To-do list
+
+The **To-do** tab is a quick-add list. You can put a due date in the text: `Reply to Vini by tomorrow`, `Deploy hotfix - due 2 Dec`, `Plan sprint on Mon 7 Dec`. You can also pick one with the date field.
+
+- Filter by Open, Done or All. Double-click a title to edit it.
+- Open to-dos show on their due day in the calendar, and overdue ones are shown in red.
+- **Log time** turns a to-do into a work-log prompt. The date and title are filled in, so you only type the time.
+
+## Run
+
+```bash
+docker compose up -d --build          # dev mode, hot reload: edits on save appear in ~2–4s
+docker compose run --rm ollama-pull   # first time only: download the AI model (~2 GB)
+docker compose logs -f app            # watch compile output / errors
+```
+
+After you change `package.json`, run `docker compose up -d --build -V` to reinstall the dependencies inside the container.
+
+| Service    | URL / port              |
+|------------|-------------------------|
+| App        | http://localhost:3005   |
+| PostgreSQL | `localhost:5440` (user/pass/db: `worklog`) |
+| Ollama     | `localhost:11440` (model `qwen2.5:3b`) |
+
+All services use `restart: unless-stopped`, so after the first `up` they start again whenever Docker starts.
+
+- **Ports:** `APP_PORT=3010 DB_PORT=5450 OLLAMA_PORT=11450 docker compose up -d`
+- **Model:** `OLLAMA_MODEL=qwen2.5:1.5b docker compose up -d`, then run `ollama-pull`
+- **No NVIDIA GPU:** `docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d`
+- **Production build** (no hot reload): `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
+
+On a GTX 1650 (4 GB), the model runs fully on the GPU. The first AI parse after startup takes about 10 s while the model loads, and later ones take 1.5–2 s. The model stays loaded for 30 minutes after its last use.
+
+## Tests
+
+```bash
+# Parser unit tests (50 cases of sloppy prompts)
+docker run --rm -v "$PWD":/w -w /w node:22-alpine npm run test:unit
+
+# End-to-end tests, recorded to video in e2e/test-results/*/video.webm
+docker compose --profile e2e run --rm e2e
+```
+
+The e2e tests create their own tagged entries and delete them when they finish. Recorded runs:
+[work log](docs/e2e-demo.mp4), [to-do](docs/e2e-todo.mp4), [messy prompts + local AI](docs/e2e-ai.mp4).
+There is also a test that fails on any browser console error.
+
+## API
+
+| Method | Path                | Body                                                   |
+|--------|---------------------|--------------------------------------------------------|
+| GET    | `/api/entries`      | (none)                                                 |
+| POST   | `/api/entries`      | `{ "prompt": "..." }` or `{ "prompt", "value": {date,start,end,title,details,ticket} }` |
+| PUT    | `/api/entries/:id`  | same as POST                                           |
+| DELETE | `/api/entries/:id`  | (none)                                                 |
+| POST   | `/api/parse`        | `{ "prompt": "...", "today": "YYYY-MM-DD" }`, returns how it would be read (`source`: `rules`/`ai`) |
+| GET    | `/api/parse`        | AI status                                              |
+| GET    | `/api/todos`        | (none)                                                 |
+| POST   | `/api/todos`        | `{ "title", "due"? }`                                  |
+| PATCH  | `/api/todos/:id`    | any of `{ "title", "due", "done" }`                    |
+| DELETE | `/api/todos/:id`    | (none)                                                 |
+| GET    | `/api/health`       | (none)                                                 |

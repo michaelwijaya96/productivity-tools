@@ -1,0 +1,7 @@
+# Production override: optimized standalone build, no source mount.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  app:
+    build:
+      target: run
+    volumes: !reset []

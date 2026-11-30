@@ -46,3 +46,10 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+
+# e2e
+/e2e/node_modules
+/e2e/test-results
+*.tsbuildinfo
+next-env.d.ts
+docs/*.webm

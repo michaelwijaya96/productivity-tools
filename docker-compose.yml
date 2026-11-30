@@ -1,0 +1,101 @@
+name: productivity-tools
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: worklog
+      POSTGRES_PASSWORD: worklog
+      POSTGRES_DB: worklog
+    ports:
+      - "${DB_PORT:-5440}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U worklog -d worklog"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Dev mode with hot reload: edits on the host are picked up live.
+  # Production build instead: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+  app:
+    build:
+      context: .
+      target: dev
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://worklog:worklog@db:5432/worklog
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    ports:
+      - "${APP_PORT:-3005}:3005"
+    volumes:
+      - .:/app
+      - /app/node_modules # keep the image's deps (re-create with `up -d --build -V` after changing package.json)
+      - /app/.next
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3005/api/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+
+  # Local LLM used to understand prompts the rule parser can't (typos, missing separators, …).
+  # Runs on the NVIDIA GPU when available. No GPU: docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d
+  ollama:
+    image: ollama/ollama:0.5.7
+    restart: unless-stopped
+    ports:
+      - "${OLLAMA_PORT:-11440}:11434"
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # One-shot: downloads the model into the ollama volume (no-op once it's there).
+  ollama-pull:
+    image: ollama/ollama:0.5.7
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen2.5:3b}"]
+    restart: "no"
+
+  # End-to-end test with video recording: docker compose --profile e2e run --rm e2e
+  e2e:
+    profiles: ["e2e"]
+    image: mcr.microsoft.com/playwright:v1.49.1-noble
+    working_dir: /e2e
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      BASE_URL: http://app:3005
+      CI: "1"
+    volumes:
+      - ./e2e:/e2e
+      - /e2e/node_modules
+    command: sh -c "npm ci --no-audit --no-fund && npx playwright test"
+
+volumes:
+  db-data:
+  ollama-data:
