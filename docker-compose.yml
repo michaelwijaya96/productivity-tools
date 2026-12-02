@@ -32,6 +32,13 @@ services:
       DATABASE_URL: postgres://worklog:worklog@db:5432/worklog
       OLLAMA_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      # Jira worklog sync: set these in .env (see .env.example). Leave empty to disable.
+      JIRA_BASE_URL: ${JIRA_BASE_URL:-}
+      JIRA_EMAIL: ${JIRA_EMAIL:-}
+      JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
+      JIRA_PAT: ${JIRA_PAT:-}
+      JIRA_PROJECTS: ${JIRA_PROJECTS:-}
+      JIRA_TIMEZONE: ${JIRA_TIMEZONE:-}
     ports:
       - "${APP_PORT:-3005}:3005"
     volumes:

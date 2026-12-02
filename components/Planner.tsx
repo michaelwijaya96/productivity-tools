@@ -6,6 +6,7 @@ import {
   parsePrompt, toPrompt, toYmd, type ParsedEntry,
 } from "@/lib/parse";
 import Todos, { dueLabel, type Todo } from "@/components/Todos";
+import { jiraKey, type JiraStatus } from "@/lib/jira-key";
 
 // Mirrors lib/interpret.ts (kept local so no server code is bundled into the browser).
 type Interpretation =
@@ -21,6 +22,15 @@ type Entry = {
   details: string | null;
   ticket: string | null;
   rawPrompt: string;
+  jiraIssue: string | null;
+  jiraError: string | null;
+  jiraStatus: JiraStatus;
+};
+
+type JiraInfo = { configured: false } | { configured: true; base: string; user?: string; error?: string; pending: number };
+
+const browserTz = () => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; }
 };
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -30,7 +40,15 @@ const dur = (e: { start: string; end: string }) => minutesBetween(e.start, e.end
 const sumMins = (list: Entry[]) => list.reduce((s, e) => s + dur(e), 0);
 const count = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
 
-function TicketLink({ ticket }: { ticket: string }) {
+function TicketLink({ ticket, jiraBase }: { ticket: string; jiraBase?: string }) {
+  const key = jiraKey(ticket);
+  if (key && jiraBase && !/^https?:\/\//i.test(ticket)) {
+    return (
+      <a className="ticket" href={`${jiraBase}/browse/${key}`} target="_blank" rel="noreferrer" title={`Open ${key} in Jira`}>
+        {ticket}
+      </a>
+    );
+  }
   if (/^https?:\/\//i.test(ticket)) {
     let label = ticket;
     try {
@@ -89,7 +107,39 @@ export default function Planner() {
     }
   }, []);
 
-  useEffect(() => { load(); loadTodos(); }, [load, loadTodos]);
+  const [jira, setJira] = useState<JiraInfo>({ configured: false });
+  const [syncing, setSyncing] = useState(false);
+  const loadJira = useCallback(async () => {
+    try {
+      const res = await fetch("/api/jira", { cache: "no-store" });
+      if (res.ok) setJira(await res.json());
+    } catch {}
+  }, []);
+
+  useEffect(() => { load(); loadTodos(); loadJira(); }, [load, loadTodos, loadJira]);
+
+  // Push one entry (retry) or every pending entry to Jira.
+  async function syncJira(id?: number) {
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/jira", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, tz: browserTz() }),
+      });
+      const data = await res.json();
+      if (!res.ok) setFlash(data.error ?? `Jira sync failed (HTTP ${res.status})`);
+      else if (data.failed) setFlash(`Jira: ${data.synced} synced, ${data.failed} failed: ${data.errors[0]?.error}`);
+      else setFlash(`Jira: ${data.synced} synced`);
+    } catch (e) {
+      setFlash(`Jira sync failed (${String(e)})`);
+    } finally {
+      setSyncing(false);
+      await Promise.all([load(), loadJira()]);
+    }
+  }
+  const jiraBase = jira.configured ? jira.base : undefined;
+  const cardProps = { onEdit: startEdit, onDelete: remove, onRetry: (e: Entry) => syncJira(e.id), jiraBase, syncing };
 
   const dueByDate = useMemo(() => {
     const map = new Map<string, Todo[]>();
@@ -205,11 +255,14 @@ export default function Planner() {
       const res = await fetch(editingId ? `/api/entries/${editingId}` : "/api/entries", {
         method: editingId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, today: todayYmd, value: preview.value }),
+        body: JSON.stringify({ prompt, today: todayYmd, value: preview.value, tz: browserTz() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      setFlash(editingId ? "Entry updated" : "Entry added");
+      const jiraNote = data.jiraStatus === "synced" ? ` · logged to ${data.jiraIssue} in Jira`
+        : data.jiraStatus === "error" ? ` · Jira sync failed: ${data.jiraError}` : "";
+      setFlash((editingId ? "Entry updated" : "Entry added") + jiraNote);
+      loadJira();
       setPrompt("");
       setEditingId(null);
       await load();
@@ -238,9 +291,10 @@ export default function Planner() {
     if (!window.confirm(`Delete "${entry.title}"?`)) return;
     const res = await fetch(`/api/entries/${entry.id}`, { method: "DELETE" });
     if (res.ok) {
-      setFlash("Entry deleted");
+      const data = res.status === 204 ? null : await res.json().catch(() => null);
+      setFlash(data?.warning ?? (entry.jiraStatus === "synced" ? `Entry deleted · removed from ${entry.jiraIssue}` : "Entry deleted"));
       if (editingId === entry.id) cancelEdit();
-      await load();
+      await Promise.all([load(), loadJira()]);
     }
   }
 
@@ -273,6 +327,17 @@ export default function Planner() {
                 title="Messy prompts are interpreted by a local model running in Docker (Ollama)">
                 Local AI: {aiState === "ready" ? "ready" : aiState === "missing-model" ? "model not downloaded" : aiState === "checking" ? "…" : "offline"}
               </span>
+              {jira.configured && (
+                <span className={`ai-state ${jira.user ? "ready" : "offline"}`} data-testid="jira-state"
+                  title={jira.user ? `Entries with a Jira ticket are logged as worklogs on ${jira.base}` : jira.error}>
+                  Jira: {jira.user ?? "can't connect"}
+                </span>
+              )}
+              {jira.configured && jira.user && jira.pending > 0 && (
+                <button className="link jira-sync" onClick={() => syncJira()} disabled={syncing} data-testid="jira-sync">
+                  {syncing ? "Syncing…" : `Sync ${jira.pending} pending to Jira`}
+                </button>
+              )}
             </p>
           </div>
         </div>
@@ -410,7 +475,7 @@ export default function Planner() {
             {loading && <p className="muted">Loading…</p>}
             <ul className="entries">
               {dayEntries.map((e) => (
-                <EntryCard key={e.id} entry={e} onEdit={startEdit} onDelete={remove} />
+                <EntryCard key={e.id} entry={e} {...cardProps} />
               ))}
             </ul>
             {!loading && !dayEntries.length && (
@@ -465,7 +530,7 @@ export default function Planner() {
                 <span className="muted"> · {formatDuration(sumMins(list))}</span>
               </h3>
               <ul className="entries">
-                {list.map((e) => <EntryCard key={e.id} entry={e} onEdit={startEdit} onDelete={remove} />)}
+                {list.map((e) => <EntryCard key={e.id} entry={e} {...cardProps} />)}
               </ul>
             </section>
           ))}
@@ -475,8 +540,13 @@ export default function Planner() {
   );
 }
 
-function EntryCard({ entry, onEdit, onDelete }: {
-  entry: Entry; onEdit: (e: Entry) => void; onDelete: (e: Entry) => void;
+const JIRA_LABEL: Record<Exclude<JiraStatus, "none">, string> = {
+  synced: "✓ Logged in Jira", pending: "Not synced to Jira yet", error: "⚠ Jira sync failed",
+};
+
+function EntryCard({ entry, onEdit, onDelete, onRetry, jiraBase, syncing }: {
+  entry: Entry; onEdit: (e: Entry) => void; onDelete: (e: Entry) => void; onRetry: (e: Entry) => void;
+  jiraBase?: string; syncing: boolean;
 }) {
   return (
     <li className="entry" data-testid="entry">
@@ -487,9 +557,20 @@ function EntryCard({ entry, onEdit, onDelete }: {
       <div className="entry-body">
         <div className="entry-title">{entry.title}</div>
         {entry.details && <div className="entry-details">{entry.details}</div>}
-        {entry.ticket && <TicketLink ticket={entry.ticket} />}
+        {entry.ticket && <TicketLink ticket={entry.ticket} jiraBase={jiraBase} />}
+        {entry.jiraStatus !== "none" && (
+          <span className={`jira-badge ${entry.jiraStatus}`} data-testid="jira-badge"
+            title={entry.jiraError ?? (entry.jiraIssue ? `Worklog on ${entry.jiraIssue}` : undefined)}>
+            {JIRA_LABEL[entry.jiraStatus]}
+          </span>
+        )}
       </div>
       <div className="entry-actions">
+        {(entry.jiraStatus === "error" || entry.jiraStatus === "pending") && (
+          <button onClick={() => onRetry(entry)} disabled={syncing} aria-label={`Sync ${entry.title} to Jira`}>
+            {entry.jiraStatus === "error" ? "Retry Jira" : "Sync to Jira"}
+          </button>
+        )}
         <button onClick={() => onEdit(entry)} aria-label={`Edit ${entry.title}`}>Edit</button>
         <button className="danger" onClick={() => onDelete(entry)} aria-label={`Delete ${entry.title}`}>Delete</button>
       </div>

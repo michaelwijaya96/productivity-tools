@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS entries (
   CHECK (end_time > start_time)
 );
 CREATE INDEX IF NOT EXISTS entries_date_idx ON entries (entry_date, start_time);
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS jira_issue      TEXT;
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS jira_worklog_id TEXT;
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS jira_synced_at  TIMESTAMPTZ;
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS jira_error      TEXT;
 CREATE TABLE IF NOT EXISTS todos (
   id          SERIAL PRIMARY KEY,
   title       TEXT        NOT NULL,
@@ -64,11 +68,16 @@ export type Entry = {
   details: string | null;
   ticket: string | null;
   rawPrompt: string;
+  jiraIssue: string | null;
+  jiraError: string | null;
+  jiraFresh: boolean;
 };
 
 export const SELECT_ENTRY = `
   SELECT id, entry_date AS date,
          to_char(start_time, 'HH24:MI') AS start,
          to_char(end_time, 'HH24:MI') AS "end",
-         title, details, ticket, raw_prompt AS "rawPrompt"
+         title, details, ticket, raw_prompt AS "rawPrompt",
+         jira_issue AS "jiraIssue", jira_error AS "jiraError",
+         (jira_synced_at IS NOT NULL AND jira_synced_at >= updated_at) AS "jiraFresh"
   FROM entries`;

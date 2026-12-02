@@ -40,6 +40,26 @@ The **To-do** tab is a quick-add list. You can put a due date in the text: `Repl
 - Open to-dos show on their due day in the calendar, and overdue ones are shown in red.
 - **Log time** turns a to-do into a work-log prompt. The date and title are filled in, so you only type the time.
 
+### Jira sync (log hours automatically)
+
+If an entry's ticket is a Jira key (`CRD-123`) or a `…/browse/CRD-123` link, saving the entry logs the time as a **worklog** on that issue. The title and details become the worklog comment.
+
+- **Edit** an entry and its worklog is updated. Change the ticket and the hours move to the new issue.
+- **Delete** an entry and its worklog is removed.
+- If Jira can't be reached, the entry is still saved and marked **⚠ Jira sync failed** (hover to see why), with a **Retry Jira** button.
+- **Sync N pending to Jira** in the header pushes entries that were never synced, such as ones logged before you set this up.
+- Tickets that aren't Jira keys (`#431`, GitHub links, free text) are never sent.
+
+Setup: `cp .env.example .env`, fill it in, then run `docker compose up -d`. The header then shows **Jira: your name**.
+
+| Variable | |
+|---|---|
+| `JIRA_BASE_URL` | `https://your-team.atlassian.net` |
+| `JIRA_EMAIL` + `JIRA_API_TOKEN` | Jira Cloud. [Create a token](https://id.atlassian.com/manage-profile/security/api-tokens) |
+| `JIRA_PAT` | Jira Server / Data Center: personal access token (use this instead of email + token) |
+| `JIRA_PROJECTS` | Optional, e.g. `CRD,OPS`: only sync these projects |
+| `JIRA_TIMEZONE` | Optional, e.g. `Asia/Jakarta`. Defaults to your browser's time zone |
+
 ## Run
 
 ```bash

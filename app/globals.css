@@ -215,3 +215,9 @@ input[type="date"] { padding: 8px 10px; border: 1px solid var(--border); border-
   .day { min-height: 48px; padding: 3px; }
   .hours { display: none; }
 }
+
+/* Jira sync */
+.jira-badge { display: inline-block; margin: 6px 0 0 6px; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.jira-badge.synced { color: var(--ok); }
+.jira-badge.error { color: var(--danger); cursor: help; }
+.jira-sync { margin-left: 6px; font-size: 11px; }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db, SELECT_ENTRY, type Entry } from "@/lib/db";
+import { syncEntry, withJiraStatus } from "@/lib/jira";
 import { resolveEntry } from "@/lib/resolve";
 
 export const dynamic = "force-dynamic";
@@ -7,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const pool = await db();
   const { rows } = await pool.query<Entry>(`${SELECT_ENTRY} ORDER BY entry_date, start_time, id`);
-  return NextResponse.json(rows);
+  return NextResponse.json(rows.map(withJiraStatus));
 }
 
 export async function POST(req: Request) {
@@ -22,6 +23,7 @@ export async function POST(req: Request) {
      VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
     [v.date, v.start, v.end, v.title, v.details, v.ticket, r.prompt],
   );
+  await syncEntry(rows[0].id, typeof body.tz === "string" ? body.tz : undefined);
   const created = await pool.query<Entry>(`${SELECT_ENTRY} WHERE id = $1`, [rows[0].id]);
-  return NextResponse.json(created.rows[0], { status: 201 });
+  return NextResponse.json(withJiraStatus(created.rows[0]), { status: 201 });
 }
