@@ -254,6 +254,28 @@ export function toPrompt(e: ParsedEntry): string {
   return s;
 }
 
+/** Jira projects whose keys are always the ticket, wherever they appear in a prompt and however they're typed. */
+export const PINNED_PROJECTS = ["SNIF"];
+const PIN_GROUP = PINNED_PROJECTS.join("|");
+// "SNIF-123", "snif 123", "SNIF123", "SNIF_123", "SNIF #123", optionally in [] or (); not "SNIF 10:00" / "SNIF 2pm".
+const PIN_KEY_RE = new RegExp(String.raw`[\[(]?\b(${PIN_GROUP})\s*[-_#]?\s*(\d+)\b(?![:.]\d|\s*[ap]\.?m\b)[\])]?`, "gi");
+const PIN_URL_RE = new RegExp(String.raw`https?:\/\/\S*?\/browse\/(?:${PIN_GROUP})-\d+\S*`, "i");
+
+/**
+ * Take a pinned ticket (SNIF-123 in any spelling, or a …/browse/SNIF-123 link) out of a prompt before dates and
+ * times are read, so its digits are never taken for a time and it never ends up in the title.
+ */
+export function extractPinnedTicket(text: string): { text: string; ticket: string | null } {
+  const without = (i: number, len: number) => `${text.slice(0, i)} ${text.slice(i + len)}`.replace(/\s+/g, " ").trim();
+  const u = text.match(PIN_URL_RE);
+  if (u?.index !== undefined) return { text: without(u.index, u[0].length), ticket: u[0] };
+  for (const m of text.matchAll(PIN_KEY_RE)) {
+    if (/https?:\/\/\S*$/i.test(text.slice(0, m.index))) continue; // part of some other link
+    return { text: without(m.index!, m[0].length), ticket: `${m[1].toUpperCase()}-${Number(m[2])}` };
+  }
+  return { text, ticket: null };
+}
+
 const URL_RE = /^https?:\/\/\S+$/i;
 const TICKET_KEY = /^[A-Za-z][A-Za-z0-9]{0,14}[-_#]?\d+$/; // JIRA-12, PAY_88, CRD123, #42
 const looksLikeTicket = (seg: string) =>
@@ -307,7 +329,9 @@ export function parsePrompt(input: string, now: Date = new Date()): ParseResult 
     return { ok: false, error: "Type an entry, e.g. 30 Nov 2026 - 10:00 to 11:30 - What you did - TICKET-1", notes, partial };
   }
 
-  let s = raw;
+  // SNIF-123 etc. is always the ticket: take it out first.
+  const pin = extractPinnedTicket(raw);
+  let s = pin.text;
   // Keep URLs intact (their digits/dashes would confuse date/time matching).
   const urls: string[] = [];
   s = s.replace(/https?:\/\/\S+/gi, (u) => `\u0000${urls.push(u) - 1}\u0000`);
@@ -345,7 +369,7 @@ export function parsePrompt(input: string, now: Date = new Date()): ParseResult 
   s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => urls[+i]);
   const desc = describe(s);
   if (!desc) return { ok: false, error: "Missing a description of what you did", notes, partial };
-  const { title, details, ticket } = desc;
+  const { title, details, ticket } = withPinned(desc, pin.ticket);
 
   // Leftover date/time words in the title mean we probably misread something: hand it to the AI,
   // and don't pin the AI to the part that looks wrong.
@@ -392,6 +416,12 @@ export function describe(text: string): { title: string; details: string | null;
   }
   const title = titlePart.trim();
   return title ? { title, details, ticket } : null;
+}
+
+/** A pinned ticket wins; anything else that looked like a ticket stays in the title rather than being lost. */
+export function withPinned<T extends { title: string; ticket: string | null }>(desc: T, pinned: string | null): T {
+  if (!pinned) return desc;
+  return { ...desc, ticket: pinned, title: desc.ticket ? `${desc.title} - ${desc.ticket}` : desc.title };
 }
 
 /** "half past 2" / "half 2" → 2:30, "quarter past 9" → 9:15, "quarter to 5" → 4:45 */

@@ -1,7 +1,7 @@
 // Run: docker run --rm -v "$PWD":/w -w /w node:22-alpine node --experimental-strip-types --no-warnings --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePrompt, validateEntry } from "../lib/parse.ts";
+import { extractPinnedTicket, parsePrompt, validateEntry } from "../lib/parse.ts";
 
 const NOW = new Date(2026, 10, 30); // Mon 30 Nov 2026
 const P = (s: string) => parsePrompt(s, NOW);
@@ -111,4 +111,30 @@ test("validateEntry", () => {
   assert.ok(!validateEntry({ date: "2026-02-30", start: "10:00", end: "11:00", title: "x" }).ok);
   assert.ok(!validateEntry({ date: "2026-11-30", start: "11:00", end: "10:00", title: "x" }).ok);
   assert.ok(!validateEntry({ date: "2026-11-30", start: "10:00", end: "11:00", title: "" }).ok);
+});
+
+// SNIF-xxx is always the ticket, wherever it is and however it's typed.
+const snif: [string, Exp][] = [
+  ["30 Nov 2026 - 10:00 to 11:30 - Fix login - SNIF-123", { start: "10:00", end: "11:30", title: "Fix login", ticket: "SNIF-123" }],
+  ["SNIF-123 30 Nov 2026 10:00 to 11:30 Fix login", { start: "10:00", end: "11:30", title: "Fix login", ticket: "SNIF-123" }],
+  ["30 Nov 2026 - 10:00 to 11:30 - Fix SNIF-45 login bug (sandbox)", { title: "Fix login bug", details: "sandbox", ticket: "SNIF-45" }],
+  ["30 Nov 2026 - 10:00 to 11:30 - Fix login snif 7", { title: "Fix login", ticket: "SNIF-7" }],
+  ["30 Nov 2026 - 10:00 to 11:30 - [snif1130] Fix login", { start: "10:00", end: "11:30", title: "Fix login", ticket: "SNIF-1130" }],
+  ["30 Nov 2026 - 10:00 to 11:30 - Fix login - SNIF-1 - CRD-9", { title: "Fix login - CRD-9", ticket: "SNIF-1" }],
+  ["30 Nov 2026 - 10:00 to 11:30 - Fix login - https://team.atlassian.net/browse/SNIF-88",
+    { title: "Fix login", ticket: "https://team.atlassian.net/browse/SNIF-88" }],
+];
+for (const [input, exp] of snif) {
+  test(`snif: ${input}`, () => {
+    const r = P(input);
+    assert.ok(r.ok, r.ok ? "" : r.error);
+    for (const [k, v] of Object.entries(exp)) assert.deepEqual((r.value as Record<string, unknown>)[k], v, k);
+  });
+}
+
+test("extractPinnedTicket leaves times and other links alone", () => {
+  assert.deepEqual(extractPinnedTicket("snif 10:00 to 11:00 fix"), { text: "snif 10:00 to 11:00 fix", ticket: null });
+  assert.deepEqual(extractPinnedTicket("see https://github.com/x/SNIF-2 fix"), { text: "see https://github.com/x/SNIF-2 fix", ticket: null });
+  assert.deepEqual(extractPinnedTicket("sniff 12"), { text: "sniff 12", ticket: null });
+  assert.deepEqual(extractPinnedTicket("10-11 work (SNIF-3)"), { text: "10-11 work", ticket: "SNIF-3" });
 });

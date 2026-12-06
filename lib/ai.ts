@@ -2,7 +2,9 @@
 // The model only decides WHEN (date, start, end) and quotes the words it read that from.
 // Title/details/ticket are then cut deterministically from the user's own text, so no word is
 // ever dropped or reworded by the model.
-import { describe, formatLongDate, type ParsedEntry, type Partial, removePhrases, validateEntry } from "./parse";
+import {
+  describe, extractPinnedTicket, formatLongDate, type ParsedEntry, type Partial, removePhrases, validateEntry, withPinned,
+} from "./parse";
 
 const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434";
 export const AI_MODEL = process.env.OLLAMA_MODEL ?? "qwen2.5:3b";
@@ -40,7 +42,10 @@ Examples (today = 2026-11-30, Monday):
 
 export type AiResult = { ok: true; value: ParsedEntry; notes: string[] } | { ok: false; error: string };
 
-export async function aiParse(prompt: string, today: string, anchor: Partial = {}): Promise<AiResult> {
+export async function aiParse(input: string, today: string, anchor: Partial = {}): Promise<AiResult> {
+  // SNIF-123 etc. is always the ticket: the model never sees it, so it can't read its digits as a time or reword it.
+  const pin = extractPinnedTicket(input);
+  const prompt = pin.text;
   const hints = [
     anchor.date && `date is definitely ${anchor.date}`,
     anchor.start && anchor.end && `time is definitely ${anchor.start}-${anchor.end}`,
@@ -91,7 +96,7 @@ export async function aiParse(prompt: string, today: string, anchor: Partial = {
   }
 
   // What the rules were sure about wins over the model.
-  const v = validateEntry({ date: out.date, start: out.start, end: out.end, ...desc, ...anchor });
+  const v = validateEntry({ date: out.date, start: out.start, end: out.end, ...(desc && withPinned(desc, pin.ticket)), ...anchor });
   if (!v.ok) return { ok: false, error: `AI answer rejected: ${v.error}` };
   return { ok: true, value: v.value, notes };
 }
