@@ -181,7 +181,52 @@ input[type="date"] { padding: 8px 10px; border: 1px solid var(--border); border-
 .todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .todo-title { font-weight: 500; word-break: break-word; }
 .todo.done .todo-title { text-decoration: line-through; color: var(--muted); }
-.todo-meta { display: flex; gap: 8px; font-size: 12px; }
+.todo-meta { display: flex; gap: 8px; font-size: 12px; align-items: center; }
+.todo-meta .ticket { margin-top: 0; font-size: 11px; }
+
+/* My tasks tab */
+.tasks-view { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.tasks-tools { display: flex; gap: 12px; align-items: center; }
+.tasks-search { padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); min-width: 220px; }
+.task-group { margin-top: 16px; }
+.task-status { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; display: flex; gap: 6px; align-items: center; }
+.task-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.task-status.progress::before { background: var(--accent); }
+.task-status.done::before { background: var(--ok); }
+.tasks { list-style: none; padding: 0; margin: 0; }
+.task { display: grid; grid-template-columns: 96px 1fr auto auto; gap: 10px; align-items: center; padding: 7px 2px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.task:last-child { border-bottom: 0; }
+.task .ticket { margin-top: 0; justify-self: start; }
+.task-summary { min-width: 0; word-break: break-word; }
+.task-meta { display: flex; gap: 8px; font-size: 12px; white-space: nowrap; }
+.prio.highest, .prio.high { color: var(--danger); font-weight: 600; }
+.task-log { font-size: 12px; padding: 3px 8px; }
+@media (max-width: 720px) { .task { grid-template-columns: 1fr auto; } .task-meta { grid-column: 1 / -1; } }
+
+/* Review tab */
+.tab-badge { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.review-view { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.review-status { margin: 0; font-size: 13px; }
+.reviews { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.review-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; background: var(--bg); }
+.review-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.review-head .ticket, .review-done .ticket { margin-top: 0; }
+.review-summary { font-weight: 500; word-break: break-word; }
+.review-meta { margin: 4px 0 10px; font-size: 12px; }
+.review-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.reject-form { display: flex; flex-direction: column; gap: 8px; }
+.reject-form label { font-size: 13px; }
+.reject-form textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--danger); border-radius: 6px; background: var(--surface); color: var(--text); resize: vertical; }
+.review-card .error { margin-top: 8px; font-size: 13px; }
+.review-recent-title { margin: 20px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.reviews.recent { gap: 0; }
+.review-done { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 8px 2px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.review-done:last-child { border-bottom: 0; }
+.review-state { font-weight: 600; }
+.review-state.approved { color: var(--ok); }
+.review-state.rejected { color: var(--danger); }
+.review-state.gone, .review-state.skipped { color: var(--muted); }
+.review-reason { flex-basis: 100%; margin: 0; font-style: italic; }
 .todo-edit { padding: 5px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--bg); }
 .todo-actions { display: flex; gap: 6px; align-items: center; opacity: .55; transition: opacity .15s; }
 .todo:hover .todo-actions, .todo:focus-within .todo-actions { opacity: 1; }
@@ -221,3 +266,6 @@ input[type="date"] { padding: 8px 10px; border: 1px solid var(--border); border-
 .jira-badge.synced { color: var(--ok); }
 .jira-badge.error { color: var(--danger); cursor: help; }
 .jira-sync { margin-left: 6px; font-size: 11px; }
+.jira-replace { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.jira-replace label { display: inline-flex; align-items: center; gap: 6px; }
+.jira-replace .muted { font-size: 12px; flex-basis: 100%; }

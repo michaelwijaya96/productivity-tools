@@ -39,6 +39,15 @@ services:
       JIRA_PAT: ${JIRA_PAT:-}
       JIRA_PROJECTS: ${JIRA_PROJECTS:-}
       JIRA_TIMEZONE: ${JIRA_TIMEZONE:-}
+      # Review tab: tickets others move to Code Review, approved or rejected from the app (see .env.example).
+      JIRA_REVIEW_STATUS: ${JIRA_REVIEW_STATUS:-}
+      JIRA_REVIEW_JQL: ${JIRA_REVIEW_JQL:-}
+      JIRA_REVIEW_POLL_MINUTES: ${JIRA_REVIEW_POLL_MINUTES:-}
+      JIRA_APPROVE_STATUS: ${JIRA_APPROVE_STATUS:-}
+      JIRA_REJECT_STATUS: ${JIRA_REJECT_STATUS:-}
+      # My tasks tab (see .env.example).
+      JIRA_TASKS_DONE_DAYS: ${JIRA_TASKS_DONE_DAYS:-}
+      JIRA_TASKS_JQL: ${JIRA_TASKS_JQL:-}
     ports:
       - "${APP_PORT:-3005}:3005"
     volumes:

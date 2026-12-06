@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, type Todo } from "@/lib/db";
+import { db, TODO_COLUMNS, type Todo } from "@/lib/db";
 import { parseDate } from "@/lib/parse";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +44,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const pool = await db();
   const { rows } = await pool.query<Todo>(
     `UPDATE todos SET ${sets.join(", ")} WHERE id = $${vals.length}
-     RETURNING id, title, due_date AS due, done, done_at AS "doneAt"`,
+     RETURNING ${TODO_COLUMNS}`,
     vals,
   );
   if (!rows.length) return NextResponse.json({ error: "Not found" }, { status: 404 });

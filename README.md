@@ -50,6 +50,21 @@ If an entry's ticket is a Jira key (`CRD-123`) or a `…/browse/CRD-123` link, s
 - **Sync N pending to Jira** in the header pushes entries that were never synced, such as ones logged before you set this up.
 - Tickets that aren't Jira keys (`#431`, GitHub links, free text) are never sent.
 
+**Review tab.** Every 5 minutes the app asks Jira for tickets in **Code Review** that someone else owns, and lists each new one on the **Review** tab (the tab shows how many are waiting). A ticket is listed once each time it enters review: if it goes back to development and returns, it is listed again.
+
+- **Approve** moves the ticket to **Staging Preparation**.
+- **Reject** asks for a reason, posts it on the ticket as a comment (`Code review: changes requested.` plus your reason), then moves the ticket to **Development**.
+- **Not mine** takes it off your list without touching Jira: the ticket stays in Code Review for whoever owns the review. It shows as *Not mine* under **Recent** (with **Undo**), and is listed again only if it leaves review and comes back.
+- **Log time** fills in the work log with the ticket's key, so your review time is logged on it.
+- If someone moves the ticket out of review in Jira first, it leaves the list and shows as *Moved in Jira* under **Recent**.
+- If Jira doesn't allow the move from the ticket's current status, nothing is changed and the card shows where it can go.
+
+**Check Jira now** (or `POST /api/jira/reviews`) checks right away. Set `JIRA_REVIEW_STATUS` if your column has a different name (for example `In Review`), `JIRA_APPROVE_STATUS` / `JIRA_REJECT_STATUS` if your target columns do, `JIRA_REVIEW_JQL` to use your own query, or `JIRA_REVIEW_POLL_MINUTES=0` to turn this off.
+
+**My tasks tab.** Every Jira ticket assigned to you, grouped by its current status: in progress first, then to do, then anything finished in the last 14 days. It syncs when the page loads, when you open the tab, every 5 minutes, and on **Sync now**. Filter by Open / In progress / Done, or type a key or words from the title. **Log time** fills in the work log for that ticket. Nothing is stored: it is read from Jira each time (`GET /api/jira/tasks`). Set `JIRA_TASKS_DONE_DAYS` to change how far back finished tasks go, or `JIRA_TASKS_JQL` for your own query (for example only the current sprint).
+
+**Replace in Jira.** Click **Replace in Jira…** in the header, pick a date range (it starts on the selected day) and click **Wipe Jira & re-log**. After you confirm, every worklog *you* logged in Jira on those days is deleted (never your teammates', and only in `JIRA_PROJECTS` if set), then each entry here in that range with a Jira ticket is logged again. Use it when Jira has drifted from your work log, for example after logging or editing time directly in Jira. The work log itself is not changed. If something fails, those entries show as pending with **Retry Jira** (`POST /api/jira/replace {from, to}`).
+
 Setup: `cp .env.example .env`, fill it in, then run `docker compose up -d`. The header then shows **Jira: your name**.
 
 | Variable | |

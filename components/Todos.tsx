@@ -10,6 +10,7 @@ export type Todo = {
   due: string | null;
   done: boolean;
   doneAt: string | null;
+  jiraIssue: string | null;
 };
 
 type Filter = "open" | "done" | "all";
@@ -22,12 +23,13 @@ export function dueLabel(due: string, today: string): { text: string; tone: "ove
   return { text: `Due ${formatShortDate(due)}`, tone: days <= 3 ? "soon" : "" };
 }
 
-export default function Todos({ todos, today, onChanged, onLog, onFlash }: {
+export default function Todos({ todos, today, onChanged, onLog, onFlash, jiraBase }: {
   todos: Todo[];
   today: string;
   onChanged: () => Promise<void>;
   onLog: (todo: Todo) => void;
   onFlash: (msg: string) => void;
+  jiraBase?: string;
 }) {
   const [text, setText] = useState("");
   const [due, setDue] = useState("");
@@ -176,6 +178,10 @@ export default function Todos({ todos, today, onChanged, onLog, onFlash }: {
                   </span>
                 )}
                 <span className="todo-meta">
+                  {t.jiraIssue && (jiraBase ? (
+                    <a className="ticket" href={`${jiraBase}/browse/${t.jiraIssue}`} target="_blank" rel="noreferrer"
+                      title={`Open ${t.jiraIssue} in Jira`} data-testid="todo-ticket">{t.jiraIssue}</a>
+                  ) : <span className="ticket" data-testid="todo-ticket">{t.jiraIssue}</span>)}
                   {dl && <span className={`due ${dl.tone}`}>{dl.text}</span>}
                   {t.done && t.doneAt && (
                     <span className="muted">Done {formatShortDate(toYmd(new Date(t.doneAt)))}</span>

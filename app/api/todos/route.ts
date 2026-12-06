@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, SELECT_TODO, type Todo } from "@/lib/db";
+import { db, SELECT_TODO, TODO_COLUMNS, type Todo } from "@/lib/db";
 import { parseDate } from "@/lib/parse";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const pool = await db();
   const { rows } = await pool.query<Todo>(
     `INSERT INTO todos (title, due_date) VALUES ($1, $2)
-     RETURNING id, title, due_date AS due, done, done_at AS "doneAt"`,
+     RETURNING ${TODO_COLUMNS}`,
     [title, due],
   );
   return NextResponse.json(rows[0], { status: 201 });

@@ -6,6 +6,8 @@ import {
   parsePrompt, toPrompt, toYmd, type ParsedEntry,
 } from "@/lib/parse";
 import Todos, { dueLabel, type Todo } from "@/components/Todos";
+import Reviews, { type ReviewData } from "@/components/Reviews";
+import Tasks, { type TasksData } from "@/components/Tasks";
 import { jiraKey, type JiraStatus } from "@/lib/jira-key";
 
 // Mirrors lib/interpret.ts (kept local so no server code is bundled into the browser).
@@ -73,7 +75,8 @@ export default function Planner() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
-  const [tab, setTab] = useState<"calendar" | "list" | "todo">("calendar");
+  const [tab, setTab] = useState<"calendar" | "list" | "todo" | "review" | "tasks">("calendar");
+  const fullTab = tab === "todo" || tab === "review" || tab === "tasks"; // tabs without the work-log prompt
   const [todos, setTodos] = useState<Todo[]>([]);
   const [query, setQuery] = useState("");
 
@@ -118,6 +121,47 @@ export default function Planner() {
 
   useEffect(() => { load(); loadTodos(); loadJira(); }, [load, loadTodos, loadJira]);
 
+  // Review tab: the server finds tickets moved to Code Review in the background; keep the list fresh while visible.
+  const [reviews, setReviews] = useState<ReviewData>({ configured: false, items: [] });
+  const loadReviews = useCallback(async () => {
+    try {
+      const res = await fetch("/api/jira/reviews", { cache: "no-store" });
+      if (res.ok) setReviews(await res.json());
+    } catch {}
+  }, []);
+  useEffect(() => {
+    loadReviews();
+    const refresh = () => { if (document.visibilityState === "visible") loadReviews(); };
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [loadReviews]);
+  const pendingReviews = reviews.items.filter((r) => r.state === "pending").length;
+
+  // My tasks: your Jira tickets and their status, read live. Synced on load, when the tab opens,
+  // and every 5 minutes while the page is visible.
+  const [tasks, setTasks] = useState<TasksData>({ configured: false, tasks: [] });
+  const [tasksLoading, setTasksLoading] = useState(false);
+  const loadTasks = useCallback(async (refresh = false) => {
+    setTasksLoading(true);
+    try {
+      const res = await fetch(`/api/jira/tasks${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (data) setTasks((prev) => (data.error && prev.tasks.length ? { ...prev, error: data.error } : data));
+    } catch (e) {
+      setTasks((prev) => ({ ...prev, error: String(e) }));
+    } finally {
+      setTasksLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    loadTasks();
+    const refresh = () => { if (document.visibilityState === "visible") loadTasks(); };
+    const timer = setInterval(refresh, 5 * 60_000);
+    return () => clearInterval(timer);
+  }, [loadTasks]);
+  const activeTasks = tasks.tasks.filter((t) => t.category === "progress").length;
+
   // Push one entry (retry) or every pending entry to Jira.
   async function syncJira(id?: number) {
     setSyncing(true);
@@ -138,6 +182,44 @@ export default function Planner() {
       await Promise.all([load(), loadJira()]);
     }
   }
+  // Replace in Jira: wipe your Jira worklogs for a date range and re-log them from the entries here.
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replaceFrom, setReplaceFrom] = useState(todayYmd);
+  const [replaceTo, setReplaceTo] = useState(todayYmd);
+  const [replacing, setReplacing] = useState(false);
+  const replaceLocal = entries.filter((e) => e.date >= replaceFrom && e.date <= replaceTo);
+  const replaceJiraCount = replaceLocal.filter((e) => jiraKey(e.ticket)).length;
+  async function replaceJira() {
+    if (!replaceFrom || !replaceTo || replaceFrom > replaceTo) { setFlash("Pick a start date on or before the end date"); return; }
+    const range = replaceFrom === replaceTo ? formatLongDate(replaceFrom) : `${formatLongDate(replaceFrom)} to ${formatLongDate(replaceTo)}`;
+    if (!window.confirm(
+      `Replace your Jira worklogs for ${range} with this work log?
+
+` +
+      `Every worklog you (${jira.configured && jira.user}) logged in Jira on those days is deleted, ` +
+      `then the ${count(replaceJiraCount)} here with a Jira ticket are logged again. Other people's worklogs are not touched.`,
+    )) return;
+    setReplacing(true);
+    try {
+      const res = await fetch("/api/jira/replace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from: replaceFrom, to: replaceTo, tz: browserTz() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) setFlash(data.error ?? `Replace in Jira failed (HTTP ${res.status})`);
+      else {
+        setFlash(`Jira: removed ${data.deleted} worklog${data.deleted === 1 ? "" : "s"}, logged ${data.logged}` +
+          (data.errors.length ? `, ${data.errors.length} failed: ${data.errors[0].error}` : ""));
+        if (!data.errors.length) setReplaceOpen(false);
+      }
+    } catch (e) {
+      setFlash(`Replace in Jira failed (${String(e)})`);
+    } finally {
+      setReplacing(false);
+      await Promise.all([load(), loadJira()]);
+    }
+  }
   const jiraBase = jira.configured ? jira.base : undefined;
   const cardProps = { onEdit: startEdit, onDelete: remove, onRetry: (e: Entry) => syncJira(e.id), jiraBase, syncing };
 
@@ -152,10 +234,11 @@ export default function Planner() {
   const openTodos = todos.filter((t) => !t.done).length;
 
   // Turn a to-do into a work-log prompt: date and title filled in, cursor left where the time goes.
-  function logTodo(t: Todo) {
+  // A Jira key at the end makes the logged time land on that ticket as a worklog.
+  function logTodo(t: { title: string; jiraIssue: string | null }) {
     const head = `${formatShortDate(todayYmd)} - `;
     setEditingId(null);
-    setPrompt(`${head} - ${t.title}`);
+    setPrompt(`${head} - ${t.title}${t.jiraIssue ? ` - ${t.jiraIssue}` : ""}`);
     setTab("calendar");
     requestAnimationFrame(() => {
       const el = document.getElementById("prompt") as HTMLInputElement | null;
@@ -338,6 +421,13 @@ export default function Planner() {
                   {syncing ? "Syncing…" : `Sync ${jira.pending} pending to Jira`}
                 </button>
               )}
+              {jira.configured && jira.user && (
+                <button className="link jira-sync" data-testid="jira-replace-toggle" aria-expanded={replaceOpen}
+                  title="Wipe your Jira worklogs for a date range and log them again from this work log"
+                  onClick={() => { if (!replaceOpen) { setReplaceFrom(selected); setReplaceTo(selected); } setReplaceOpen(!replaceOpen); }}>
+                  Replace in Jira…
+                </button>
+              )}
             </p>
           </div>
         </div>
@@ -348,11 +438,38 @@ export default function Planner() {
             onClick={() => setTab("list")} data-testid="tab-list">All entries ({entries.length})</button>
           <button role="tab" aria-selected={tab === "todo"} className={tab === "todo" ? "on" : ""}
             onClick={() => setTab("todo")} data-testid="tab-todo">To-do ({openTodos})</button>
+          {reviews.configured && (
+            <button role="tab" aria-selected={tab === "review"} className={tab === "review" ? "on" : ""}
+              onClick={() => { setTab("review"); loadReviews(); }} data-testid="tab-review">
+              Review{pendingReviews ? <span className="tab-badge">{pendingReviews}</span> : null}
+            </button>
+          )}
+          {tasks.configured && (
+            <button role="tab" aria-selected={tab === "tasks"} className={tab === "tasks" ? "on" : ""}
+              onClick={() => { setTab("tasks"); loadTasks(); }} data-testid="tab-tasks"
+              title={`${activeTasks} in progress`}>
+              My tasks ({tasks.tasks.filter((t) => t.category !== "done").length})
+            </button>
+          )}
         </nav>
       </header>
 
-      {tab === "todo" && flash && <p className="flash floating" data-testid="flash">{flash}</p>}
-      <form className={`prompt ${editingId ? "editing" : ""}`} onSubmit={submit} hidden={tab === "todo"}>
+      {replaceOpen && jira.configured && (
+        <form className="jira-replace" data-testid="jira-replace" onSubmit={(e) => { e.preventDefault(); replaceJira(); }}>
+          <strong>Replace in Jira</strong>
+          <label>From <input type="date" value={replaceFrom} max={replaceTo} required onChange={(e) => setReplaceFrom(e.target.value)} data-testid="jira-replace-from" /></label>
+          <label>To <input type="date" value={replaceTo} min={replaceFrom} required onChange={(e) => setReplaceTo(e.target.value)} data-testid="jira-replace-to" /></label>
+          <button type="submit" className="danger" disabled={replacing} data-testid="jira-replace-run">
+            {replacing ? "Replacing…" : "Wipe Jira & re-log"}
+          </button>
+          <button type="button" onClick={() => setReplaceOpen(false)}>Cancel</button>
+          <span className="muted">
+            Deletes every worklog {jira.user} logged in Jira on these days, then logs the {count(replaceJiraCount)} here with a Jira ticket. Nothing here is changed.
+          </span>
+        </form>
+      )}
+      {fullTab && flash && <p className="flash floating" data-testid="flash">{flash}</p>}
+      <form className={`prompt ${editingId ? "editing" : ""}`} onSubmit={submit} hidden={fullTab}>
         <label htmlFor="prompt" className="prompt-label">
           {editingId ? "Edit entry" : "New entry"}
         </label>
@@ -404,13 +521,20 @@ export default function Planner() {
           <p className="notes muted" data-testid="preview-notes">{preview.notes.join(" · ")}</p>
         )}
         {submitError && <p className="error" data-testid="submit-error">{submitError}</p>}
-        {tab !== "todo" && flash && <p className="flash" data-testid="flash">{flash}</p>}
+        {!fullTab && flash && <p className="flash" data-testid="flash">{flash}</p>}
       </form>
 
       {loadError && <p className="error banner">{loadError}</p>}
 
-      {tab === "todo" ? (
-        <Todos todos={todos} today={todayYmd} onChanged={loadTodos} onLog={logTodo} onFlash={setFlash} />
+      {tab === "tasks" ? (
+        <Tasks data={tasks} loading={tasksLoading} onRefresh={() => loadTasks(true)}
+          // " - " and parentheses split a work-log prompt, so soften them in the ticket's title.
+          onLog={(t) => logTodo({ title: t.summary.replace(/\s+-\s+/g, " – ").replace(/[()]/g, "").trim() || t.key, jiraIssue: t.key })} />
+      ) : tab === "review" ? (
+        <Reviews data={reviews} onChanged={loadReviews} onFlash={setFlash}
+          onLog={(r) => logTodo({ title: "Code review", jiraIssue: r.issue })} />
+      ) : tab === "todo" ? (
+        <Todos todos={todos} today={todayYmd} onChanged={loadTodos} onLog={logTodo} onFlash={setFlash} jiraBase={jiraBase} />
       ) : tab === "calendar" ? (
         <main className="cal-layout">
           <section className="calendar" aria-label="Calendar">
