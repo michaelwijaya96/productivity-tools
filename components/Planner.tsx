@@ -75,8 +75,8 @@ export default function Planner() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
-  const [tab, setTab] = useState<"calendar" | "list" | "todo" | "review" | "tasks">("calendar");
-  const fullTab = tab === "todo" || tab === "review" || tab === "tasks"; // tabs without the work-log prompt
+  const [tab, setTab] = useState<"calendar" | "list" | "todo" | "review" | "tasks" | "keyflow">("calendar");
+  const fullTab = tab === "todo" || tab === "review" || tab === "tasks" || tab === "keyflow"; // tabs without the work-log prompt
   const [todos, setTodos] = useState<Todo[]>([]);
   const [query, setQuery] = useState("");
 
@@ -161,6 +161,28 @@ export default function Planner() {
     return () => clearInterval(timer);
   }, [loadTasks]);
   const activeTasks = tasks.tasks.filter((t) => t.category === "progress").length;
+
+  // Key flow: every Jira ticket with the key_flow label, assigned to anyone. Read live, like My tasks.
+  const [keyflow, setKeyflow] = useState<TasksData>({ configured: false, tasks: [] });
+  const [keyflowLoading, setKeyflowLoading] = useState(false);
+  const loadKeyflow = useCallback(async (refresh = false) => {
+    setKeyflowLoading(true);
+    try {
+      const res = await fetch(`/api/jira/keyflow${refresh ? "?refresh=1" : ""}`, { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (data) setKeyflow((prev) => (data.error && prev.tasks.length ? { ...prev, error: data.error } : data));
+    } catch (e) {
+      setKeyflow((prev) => ({ ...prev, error: String(e) }));
+    } finally {
+      setKeyflowLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    loadKeyflow();
+    const refresh = () => { if (document.visibilityState === "visible") loadKeyflow(); };
+    const timer = setInterval(refresh, 5 * 60_000);
+    return () => clearInterval(timer);
+  }, [loadKeyflow]);
 
   // Push one entry (retry) or every pending entry to Jira.
   async function syncJira(id?: number) {
@@ -451,6 +473,13 @@ export default function Planner() {
               My tasks ({tasks.tasks.filter((t) => t.category !== "done").length})
             </button>
           )}
+          {keyflow.configured && (
+            <button role="tab" aria-selected={tab === "keyflow"} className={tab === "keyflow" ? "on" : ""}
+              onClick={() => { setTab("keyflow"); loadKeyflow(); }} data-testid="tab-keyflow"
+              title={`Every ticket labelled ${keyflow.label ?? "key_flow"}`}>
+              Key flow ({keyflow.tasks.filter((t) => t.category !== "done").length})
+            </button>
+          )}
         </nav>
       </header>
 
@@ -526,7 +555,10 @@ export default function Planner() {
 
       {loadError && <p className="error banner">{loadError}</p>}
 
-      {tab === "tasks" ? (
+      {tab === "keyflow" ? (
+        <Tasks mode="keyflow" data={keyflow} loading={keyflowLoading} onRefresh={() => loadKeyflow(true)}
+          onLog={(t) => logTodo({ title: t.summary.replace(/s+-s+/g, " – ").replace(/[()]/g, "").trim() || t.key, jiraIssue: t.key })} />
+      ) : tab === "tasks" ? (
         <Tasks data={tasks} loading={tasksLoading} onRefresh={() => loadTasks(true)}
           // " - " and parentheses split a work-log prompt, so soften them in the ticket's title.
           onLog={(t) => logTodo({ title: t.summary.replace(/\s+-\s+/g, " – ").replace(/[()]/g, "").trim() || t.key, jiraIssue: t.key })} />

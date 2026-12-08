@@ -201,6 +201,7 @@ input[type="date"] { padding: 8px 10px; border: 1px solid var(--border); border-
 .task-meta { display: flex; gap: 8px; font-size: 12px; white-space: nowrap; }
 .prio.highest, .prio.high { color: var(--danger); font-weight: 600; }
 .task-log { font-size: 12px; padding: 3px 8px; }
+.task-assignee { color: var(--text); }
 @media (max-width: 720px) { .task { grid-template-columns: 1fr auto; } .task-meta { grid-column: 1 / -1; } }
 
 /* Review tab */

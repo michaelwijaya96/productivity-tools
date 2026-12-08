@@ -11,7 +11,7 @@ import { fromJiraStarted, jiraKey, jiraStarted, type JiraStatus } from "./jira-k
 import {
   findTransition, pollMinutes, rejectComment, reviewJql, reviewTargets, type ReviewIssue, type Transition,
 } from "./review";
-import { myTasksJql, sortTasks, statusCategory, type MyTask } from "./tasks";
+import { keyFlowJql, keyFlowLabel, myTasksJql, sortByPriority, sortTasks, statusCategory, type MyTask } from "./tasks";
 
 type Config = { base: string; auth: string; projects: Set<string> | null; tz: string | null };
 
@@ -196,6 +196,7 @@ type SearchFields = {
   priority?: Named;
   issuetype?: Named;
   updated?: string;
+  created?: string;
 };
 type SearchIssue = { key: string; fields?: SearchFields };
 type SearchPage = { issues?: SearchIssue[]; nextPageToken?: string; isLast?: boolean; total?: number; startAt?: number };
@@ -246,9 +247,32 @@ async function searchAll(cfg: Config, jql: string): Promise<{ issues: ReviewIssu
 // ---------------------------------------------------------------------------------------------
 // My tasks: everything assigned to you, with its current Jira status (read live, nothing is stored).
 
-export type MyTasks = { at: string; user: string | null; tasks: MyTask[]; complete: boolean };
+export type MyTasks = { at: string; user: string | null; tasks: MyTask[]; complete: boolean; label?: string };
 
-const tg = globalThis as unknown as { __tasks?: { at: number; data: MyTasks } };
+const tg = globalThis as unknown as { __tasks?: { at: number; data: MyTasks }; __keyflow?: { at: number; data: MyTasks } };
+
+const toTask = (i: SearchIssue): MyTask => ({
+  key: i.key,
+  summary: i.fields?.summary ?? "",
+  status: i.fields?.status?.name ?? "Unknown",
+  category: statusCategory(i.fields?.status?.statusCategory?.key),
+  priority: i.fields?.priority?.name ?? null,
+  type: i.fields?.issuetype?.name ?? null,
+  updated: i.fields?.updated ?? null,
+  assignee: i.fields?.assignee?.displayName ?? null,
+  created: i.fields?.created ?? null,
+});
+
+/** Every ticket with the Key flow label (JIRA_KEYFLOW_LABEL), whoever it's assigned to. Cached for 30 s. */
+export async function keyFlowTasks(force = false): Promise<MyTasks> {
+  const cfg = jiraConfig();
+  if (!cfg) throw new Error("Jira is not configured");
+  if (!force && tg.__keyflow && Date.now() - tg.__keyflow.at < 30_000) return tg.__keyflow.data;
+  const { issues, complete } = await searchIssues(cfg, keyFlowJql(process.env), "summary,status,priority,issuetype,updated,assignee,created");
+  const data = { at: new Date().toISOString(), user: null, tasks: sortByPriority(issues.map(toTask)), complete, label: keyFlowLabel(process.env) };
+  tg.__keyflow = { at: Date.now(), data };
+  return data;
+}
 
 /** Your Jira tasks. Cached for 30 s so several open tabs don't each hit Jira. */
 export async function myTasks(force = false): Promise<MyTasks> {

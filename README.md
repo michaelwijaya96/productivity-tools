@@ -65,6 +65,8 @@ If an entry's ticket is a Jira key (`CRD-123`) or a `…/browse/CRD-123` link, s
 
 **Replace in Jira.** Click **Replace in Jira…** in the header, pick a date range (it starts on the selected day) and click **Wipe Jira & re-log**. After you confirm, every worklog *you* logged in Jira on those days is deleted (never your teammates', and only in `JIRA_PROJECTS` if set), then each entry here in that range with a Jira ticket is logged again. Use it when Jira has drifted from your work log, for example after logging or editing time directly in Jira. The work log itself is not changed. If something fails, those entries show as pending with **Retry Jira** (`POST /api/jira/replace {from, to}`).
 
+**Key flow tab.** Every Jira ticket labelled `key_flow`, in any project and assigned to anyone, grouped by status with who has it. Within each status, highest priority comes first, then the oldest created. Same filters, search (by key, title, status or assignee), **Sync now** and **Log time** as My tasks. Read live from Jira (`GET /api/jira/keyflow`). Set `JIRA_KEYFLOW_LABEL` to use another label.
+
 Setup: `cp .env.example .env`, fill it in, then run `docker compose up -d`. The header then shows **Jira: your name**.
 
 | Variable | |
