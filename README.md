@@ -50,7 +50,7 @@ If an entry's ticket is a Jira key (`CRD-123`) or a `…/browse/CRD-123` link, s
 - **Sync N pending to Jira** in the header pushes entries that were never synced, such as ones logged before you set this up.
 - Tickets that aren't Jira keys (`#431`, GitHub links, free text) are never sent.
 
-**Review tab.** Every 5 minutes the app asks Jira for tickets in **Code Review** that someone else owns, and lists each new one on the **Review** tab (the tab shows how many are waiting). A ticket is listed once each time it enters review: if it goes back to development and returns, it is listed again.
+**Review tab.** Every minute the app asks Jira for tickets in **Code Review** that someone else owns, and lists each new one on the **Review** tab (the tab shows how many are waiting). A ticket is listed once each time it enters review: if it goes back to development and returns, it is listed again.
 
 - **Approve** moves the ticket to **Staging Preparation**.
 - **Reject** asks for a reason, posts it on the ticket as a comment (`Code review: changes requested.` plus your reason), then moves the ticket to **Development**.
@@ -58,6 +58,8 @@ If an entry's ticket is a Jira key (`CRD-123`) or a `…/browse/CRD-123` link, s
 - **Log time** fills in the work log with the ticket's key, so your review time is logged on it.
 - If someone moves the ticket out of review in Jira first, it leaves the list and shows as *Moved in Jira* under **Recent**.
 - If Jira doesn't allow the move from the ticket's current status, nothing is changed and the card shows where it can go.
+
+**Notifications.** While the app is open in any tab (even in the background), it notifies you of each new review: a desktop notification once you click **🔔 Turn on notifications** on the Review tab, a message in the app, and the waiting count in the browser tab's title, e.g. *(2) Work Log*. Clicking the notification opens the Review tab. Reviews already waiting when you first open the app don't notify.
 
 **Check Jira now** (or `POST /api/jira/reviews`) checks right away. Set `JIRA_REVIEW_STATUS` if your column has a different name (for example `In Review`), `JIRA_APPROVE_STATUS` / `JIRA_REJECT_STATUS` if your target columns do, `JIRA_REVIEW_JQL` to use your own query, or `JIRA_REVIEW_POLL_MINUTES=0` to turn this off.
 

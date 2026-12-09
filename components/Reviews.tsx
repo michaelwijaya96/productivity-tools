@@ -46,11 +46,13 @@ type Body =
   | { decision: "skip" }
   | { decision: "unskip" };
 
-export default function Reviews({ data, onChanged, onFlash, onLog }: {
+export default function Reviews({ data, onChanged, onFlash, onLog, notify, onEnableNotify }: {
   data: ReviewData;
   onChanged: () => Promise<void>;
   onFlash: (msg: string) => void;
   onLog: (item: ReviewItem) => void;
+  notify?: NotificationPermission | "unsupported";
+  onEnableNotify?: () => void;
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [rejecting, setRejecting] = useState<number | null>(null);
@@ -131,9 +133,18 @@ export default function Reviews({ data, onChanged, onFlash, onLog }: {
             ? <span className="error" title={data.last.error}>⚠ Last Jira check failed: {data.last.error}</span>
             : <>Tickets others move to <b>Code Review</b> appear here{data.everyMinutes ? ` (checked every ${data.everyMinutes} min)` : ""}.</>}
         </p>
+        <span className="review-tools">
+        {notify === "default" && onEnableNotify && (
+          <button className="link" onClick={onEnableNotify} data-testid="review-notify"
+            title="Get a desktop notification when a ticket needs your review, even while another tab is open">
+            🔔 Turn on notifications
+          </button>
+        )}
+        {notify === "denied" && <span className="muted review-status" title="Allow notifications for this site in the browser's site settings">🔕 Notifications blocked</span>}
         <button className="link" onClick={checkNow} disabled={checking} data-testid="review-check">
           {checking ? "Checking Jira…" : "Check Jira now"}
         </button>
+        </span>
       </div>
 
       {!pending.length && <p className="muted empty" data-testid="review-empty">Nothing waiting for your review.</p>}

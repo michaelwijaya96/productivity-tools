@@ -26,9 +26,9 @@ export function reviewJql(env: Record<string, string | undefined>, projects: Ite
 
 export function pollMinutes(env: Record<string, string | undefined>): number {
   const raw = env.JIRA_REVIEW_POLL_MINUTES?.trim();
-  if (!raw) return 5;
+  if (!raw) return 1;
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? n : 5;
+  return Number.isFinite(n) && n >= 0 ? n : 1;
 }
 
 export type ReviewIssue = { key: string; summary: string; assignee: string | null };
@@ -59,4 +59,16 @@ export function findTransition(transitions: Transition[], target: string): Trans
 /** The Jira comment posted when a review is rejected. */
 export function rejectComment(reason: string): string {
   return `Code review: changes requested.\n\n${reason.trim()}`;
+}
+
+/**
+ * Waiting reviews the browser hasn't told you about yet. `seen` is null on the very first load (nothing stored):
+ * then everything already waiting counts as seen, so opening the app doesn't fire a burst of notifications.
+ */
+export function newReviews<T extends { id: number; state: string }>(seen: number[] | null, items: T[]): { fresh: T[]; seen: number[] } {
+  const pending = items.filter((i) => i.state === "pending");
+  const ids = pending.map((i) => i.id);
+  if (!seen) return { fresh: [], seen: ids };
+  const known = new Set(seen);
+  return { fresh: pending.filter((i) => !known.has(i.id)), seen: ids };
 }

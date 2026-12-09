@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findTransition, pollMinutes, rejectComment, reviewJql, reviewTargets } from "../lib/review.ts";
+import { findTransition, newReviews, pollMinutes, rejectComment, reviewJql, reviewTargets } from "../lib/review.ts";
 
 test("reviewJql defaults to Code Review tickets owned by someone else", () => {
   assert.equal(
@@ -22,10 +22,10 @@ test("reviewJql lets a custom query replace everything", () => {
 });
 
 test("pollMinutes", () => {
-  assert.equal(pollMinutes({}), 5);
+  assert.equal(pollMinutes({}), 1);
   assert.equal(pollMinutes({ JIRA_REVIEW_POLL_MINUTES: "2" }), 2);
   assert.equal(pollMinutes({ JIRA_REVIEW_POLL_MINUTES: "0" }), 0);
-  assert.equal(pollMinutes({ JIRA_REVIEW_POLL_MINUTES: "soon" }), 5);
+  assert.equal(pollMinutes({ JIRA_REVIEW_POLL_MINUTES: "soon" }), 1);
 });
 
 test("reviewTargets defaults and overrides", () => {
@@ -50,4 +50,15 @@ test("findTransition matches the destination status, then the transition name, i
 
 test("rejectComment", () => {
   assert.equal(rejectComment("  Missing tests for null credits \n"), "Code review: changes requested.\n\nMissing tests for null credits");
+});
+
+test("newReviews", () => {
+  const items = [
+    { id: 1, state: "pending" }, { id: 2, state: "pending" }, { id: 3, state: "approved" },
+  ];
+  assert.deepEqual(newReviews(null, items), { fresh: [], seen: [1, 2] });
+  assert.deepEqual(newReviews([1], items).fresh.map((i) => i.id), [2]);
+  assert.deepEqual(newReviews([1, 2], items).fresh, []);
+  // A decided review drops out of seen; a new round for the same ticket gets a new id, so it notifies again.
+  assert.deepEqual(newReviews([1, 2, 3], [{ id: 4, state: "pending" }]), { fresh: [{ id: 4, state: "pending" }], seen: [4] });
 });

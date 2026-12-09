@@ -9,6 +9,7 @@ import Todos, { dueLabel, type Todo } from "@/components/Todos";
 import Reviews, { type ReviewData } from "@/components/Reviews";
 import Tasks, { type TasksData } from "@/components/Tasks";
 import { jiraKey, type JiraStatus } from "@/lib/jira-key";
+import { newReviews } from "@/lib/review";
 
 // Mirrors lib/interpret.ts (kept local so no server code is bundled into the browser).
 type Interpretation =
@@ -121,22 +122,55 @@ export default function Planner() {
 
   useEffect(() => { load(); loadTodos(); loadJira(); }, [load, loadTodos, loadJira]);
 
-  // Review tab: the server finds tickets moved to Code Review in the background; keep the list fresh while visible.
+  // Review tab: the server checks Jira for tickets moved to Code Review every minute. The page reads that list
+  // every minute too, whichever tab is open (and while the browser tab is in the background), and notifies you
+  // of each new one.
   const [reviews, setReviews] = useState<ReviewData>({ configured: false, items: [] });
+  const [notifyPerm, setNotifyPerm] = useState<NotificationPermission | "unsupported">("unsupported");
+  useEffect(() => { setNotifyPerm(typeof Notification === "undefined" ? "unsupported" : Notification.permission); }, []);
   const loadReviews = useCallback(async () => {
     try {
       const res = await fetch("/api/jira/reviews", { cache: "no-store" });
-      if (res.ok) setReviews(await res.json());
+      if (!res.ok) return;
+      const data: ReviewData = await res.json();
+      setReviews(data);
+      if (!data.configured) return;
+      let stored: number[] | null = null;
+      try { stored = JSON.parse(localStorage.getItem("reviews-seen") ?? "null"); } catch {}
+      const { fresh, seen } = newReviews(Array.isArray(stored) ? stored : null, data.items);
+      localStorage.setItem("reviews-seen", JSON.stringify(seen));
+      if (!fresh.length) return;
+      const keys = fresh.map((r) => r.issue).join(", ");
+      setFlash(`New code review: ${keys}`);
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        for (const r of fresh.slice(0, 3)) {
+          const n = new Notification(`Code review: ${r.issue}`, {
+            body: `${r.summary || "(no summary)"}${r.assignee ? `\n${r.assignee}` : ""}`,
+            tag: `review-${r.id}`,
+          });
+          n.onclick = () => { window.focus(); setTab("review"); n.close(); };
+        }
+        if (fresh.length > 3) new Notification(`${fresh.length - 3} more code reviews waiting`, { tag: "review-more" });
+      }
     } catch {}
   }, []);
   useEffect(() => {
     loadReviews();
-    const refresh = () => { if (document.visibilityState === "visible") loadReviews(); };
-    const timer = setInterval(refresh, 60_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+    const timer = setInterval(loadReviews, 60_000);
+    const onVisible = () => { if (document.visibilityState === "visible") loadReviews(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [loadReviews]);
   const pendingReviews = reviews.items.filter((r) => r.state === "pending").length;
+  // Waiting reviews in the browser tab's title, so they show even when another tab is in front.
+  useEffect(() => { document.title = pendingReviews ? `(${pendingReviews}) Work Log` : "Work Log"; }, [pendingReviews]);
+  async function enableNotifications() {
+    if (typeof Notification === "undefined") return;
+    const p = await Notification.requestPermission();
+    setNotifyPerm(p);
+    if (p === "granted") new Notification("Code review notifications on", { body: "You'll get one when a ticket needs your review." });
+    else setFlash("Notifications are blocked. Allow them in the browser's site settings.");
+  }
 
   // My tasks: your Jira tickets and their status, read live. Synced on load, when the tab opens,
   // and every 5 minutes while the page is visible.
@@ -563,7 +597,7 @@ export default function Planner() {
           // " - " and parentheses split a work-log prompt, so soften them in the ticket's title.
           onLog={(t) => logTodo({ title: t.summary.replace(/\s+-\s+/g, " – ").replace(/[()]/g, "").trim() || t.key, jiraIssue: t.key })} />
       ) : tab === "review" ? (
-        <Reviews data={reviews} onChanged={loadReviews} onFlash={setFlash}
+        <Reviews data={reviews} onChanged={loadReviews} onFlash={setFlash} notify={notifyPerm} onEnableNotify={enableNotifications}
           onLog={(r) => logTodo({ title: "Code review", jiraIssue: r.issue })} />
       ) : tab === "todo" ? (
         <Todos todos={todos} today={todayYmd} onChanged={loadTodos} onLog={logTodo} onFlash={setFlash} jiraBase={jiraBase} />
